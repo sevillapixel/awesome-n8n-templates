@@ -1,0 +1,480 @@
+{
+  "meta": {
+    "instanceId": "telegram-youtube-notion-automation-v1",
+    "templateCredsSetupCompleted": false
+  },
+  "name": "Telegram → YouTube Transcripción → Resumen IA → Notion",
+  "nodes": [
+    {
+      "id": "11111111-aaaa-aaaa-aaaa-111111111111",
+      "name": "Descripcion del flujo",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [-280, -200],
+      "parameters": {
+        "color": 4,
+        "width": 560,
+        "height": 560,
+        "content": "## 🎥 YouTube → Transcripción → Notion\n\n### ¿Qué hace este flujo?\nRecibe un enlace de YouTube vía bot de Telegram, obtiene la transcripción del video, genera un resumen conciso con IA (GPT-4o-mini) y crea una página en Notion con el enlace y el resumen.\n\n### Configuración necesaria\n\n**1. Telegram Bot**\nCrea un bot con @BotFather y configura las credenciales de Telegram en los nodos correspondientes.\n\n**2. Supadata.ai** (Transcripción gratuita)\nRegístrate gratis en supadata.ai, obtén tu API key y reemplaza `TU_API_KEY_DE_SUPADATA` en el nodo *Obtener Transcripcion*.\n\n**3. OpenAI**\nConfigura tu API key de OpenAI en las credenciales del nodo *Resumir con OpenAI*.\n\n**4. Notion**\n- Conecta tu cuenta de Notion\n- Crea una base de datos con estas columnas:\n  - `Titulo` (Title)\n  - `URL` (URL)\n  - `Resumen` (Text)\n  - `Canal` (Text)\n  - `Fecha` (Date)\n- Reemplaza `TU_DATABASE_ID_DE_NOTION` con el ID de tu base de datos\n\n### Uso\nEnvía un enlace de YouTube al bot de Telegram. Recibirás el resumen en el chat y se creará automáticamente una página en Notion."
+      },
+      "typeVersion": 1
+    },
+    {
+      "id": "22222222-bbbb-bbbb-bbbb-222222222222",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "position": [180, 280],
+      "webhookId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot"
+        }
+      },
+      "typeVersion": 1.1
+    },
+    {
+      "id": "33333333-cccc-cccc-cccc-333333333333",
+      "name": "Extraer URL de YouTube",
+      "type": "n8n-nodes-base.code",
+      "position": [420, 280],
+      "parameters": {
+        "jsCode": "const message = items[0].json.message || {};\nconst text = message.text || message.caption || '';\nconst chatId = message.chat?.id;\n\n// Detectar URL de YouTube (formatos: watch, youtu.be, shorts)\nconst youtubeRegex = /(?:https?:\\/\\/)?(?:www\\.)?(?:youtube\\.com\\/watch\\?(?:[^\\s]*&)?v=|youtu\\.be\\/|youtube\\.com\\/shorts\\/)([a-zA-Z0-9_-]{11})/;\nconst match = text.match(youtubeRegex);\n\nif (!match || !chatId) {\n  return [{\n    json: {\n      valid: false,\n      chatId: chatId || '',\n      errorMessage: '⚠️ No encontré un enlace de YouTube válido en tu mensaje.\\n\\nEnvíame un enlace como:\\nhttps://www.youtube.com/watch?v=XXXXX\\nhttps://youtu.be/XXXXX'\n    }\n  }];\n}\n\nconst videoId = match[1];\nconst youtubeUrl = `https://www.youtube.com/watch?v=${videoId}`;\n\nreturn [{\n  json: {\n    valid: true,\n    youtubeUrl: youtubeUrl,\n    videoId: videoId,\n    chatId: chatId\n  }\n}];"
+      },
+      "typeVersion": 2
+    },
+    {
+      "id": "44444444-dddd-dddd-dddd-444444444444",
+      "name": "Enlace de YouTube valido?",
+      "type": "n8n-nodes-base.if",
+      "position": [660, 280],
+      "parameters": {
+        "options": {},
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-valid-url-001",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "leftValue": "={{ $json.valid }}"
+            }
+          ]
+        }
+      },
+      "typeVersion": 2.2
+    },
+    {
+      "id": "55555555-eeee-eeee-eeee-555555555555",
+      "name": "Enviar Error URL Invalida",
+      "type": "n8n-nodes-base.telegram",
+      "position": [900, 460],
+      "parameters": {
+        "text": "={{ $json.errorMessage }}",
+        "chatId": "={{ $json.chatId }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot"
+        }
+      },
+      "typeVersion": 1.1
+    },
+    {
+      "id": "66666666-ffff-ffff-ffff-666666666666",
+      "name": "Obtener titulo del video",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [900, 280],
+      "parameters": {
+        "url": "=https://www.youtube.com/oembed?url={{ encodeURIComponent($json.youtubeUrl) }}&format=json",
+        "method": "GET",
+        "options": {}
+      },
+      "typeVersion": 4.2
+    },
+    {
+      "id": "77777777-1111-2222-3333-777777777777",
+      "name": "Combinar datos del video",
+      "type": "n8n-nodes-base.set",
+      "position": [1140, 280],
+      "parameters": {
+        "options": {},
+        "assignments": {
+          "assignments": [
+            {
+              "id": "assign-001",
+              "name": "videoId",
+              "type": "string",
+              "value": "={{ $('Extraer URL de YouTube').item.json.videoId }}"
+            },
+            {
+              "id": "assign-002",
+              "name": "youtubeUrl",
+              "type": "string",
+              "value": "={{ $('Extraer URL de YouTube').item.json.youtubeUrl }}"
+            },
+            {
+              "id": "assign-003",
+              "name": "chatId",
+              "type": "string",
+              "value": "={{ $('Extraer URL de YouTube').item.json.chatId }}"
+            },
+            {
+              "id": "assign-004",
+              "name": "videoTitle",
+              "type": "string",
+              "value": "={{ $json.title || 'Video de YouTube' }}"
+            },
+            {
+              "id": "assign-005",
+              "name": "authorName",
+              "type": "string",
+              "value": "={{ $json.author_name || '' }}"
+            }
+          ]
+        }
+      },
+      "typeVersion": 3.3
+    },
+    {
+      "id": "88888888-aaaa-bbbb-cccc-888888888888",
+      "name": "Obtener Transcripcion",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [1380, 280],
+      "parameters": {
+        "url": "https://api.supadata.ai/v1/youtube/transcript",
+        "method": "GET",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "TU_API_KEY_DE_SUPADATA"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "url",
+              "value": "={{ $json.youtubeUrl }}"
+            },
+            {
+              "name": "text",
+              "value": "true"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "typeVersion": 4.2
+    },
+    {
+      "id": "88888888-dddd-eeee-ffff-999999999999",
+      "name": "Sticky Note Supadata",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [1220, 60],
+      "parameters": {
+        "color": 5,
+        "width": 380,
+        "height": 160,
+        "content": "## 🔑 Supadata.ai\nServicio gratuito de transcripciones de YouTube.\n\n1. Regístrate en **supadata.ai**\n2. Copia tu API key\n3. Reemplaza `TU_API_KEY_DE_SUPADATA` en este nodo"
+      },
+      "typeVersion": 1
+    },
+    {
+      "id": "99999999-3333-4444-5555-aaaaaaaaaaaa",
+      "name": "Resumir con OpenAI",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "position": [1620, 280],
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4o-mini",
+          "cachedResultName": "GPT-4O-MINI"
+        },
+        "options": {},
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Eres un asistente experto en resumir contenido de videos de YouTube. Dado el transcript de un video, crea un resumen conciso y bien estructurado en español con los puntos más importantes.\n\nEl resumen debe:\n- Comenzar con una descripción breve del tema principal (1-2 oraciones)\n- Listar entre 5 y 8 puntos clave usando viñetas con el símbolo •\n- Ser claro, directo y fácil de leer\n- Estar siempre en español, sin importar el idioma original del video\n- Usar solo texto plano con viñetas • (sin negrita ni markdown adicional)\n\nFormato de respuesta:\n📌 Tema principal: [descripción breve del tema]\n\nPuntos principales:\n• [Punto clave 1]\n• [Punto clave 2]\n• [Punto clave 3]\n• ...\n\n💡 Conclusión: [idea principal o conclusión del video]"
+            },
+            {
+              "content": "=Transcript del video:\n\n{{ ($json.content || $json.text || 'No se encontró transcripción para este video.').toString().substring(0, 15000) }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI"
+        }
+      },
+      "typeVersion": 1.8
+    },
+    {
+      "id": "aaaaaaaa-4444-5555-6666-bbbbbbbbbbbb",
+      "name": "Preparar datos finales",
+      "type": "n8n-nodes-base.set",
+      "position": [1860, 280],
+      "parameters": {
+        "options": {},
+        "assignments": {
+          "assignments": [
+            {
+              "id": "assign-101",
+              "name": "resumen",
+              "type": "string",
+              "value": "={{ $json.message?.content || $json.choices?.[0]?.message?.content || 'No se pudo generar el resumen.' }}"
+            },
+            {
+              "id": "assign-102",
+              "name": "resumenCorto",
+              "type": "string",
+              "value": "={{ ($json.message?.content || $json.choices?.[0]?.message?.content || 'No se pudo generar el resumen.').toString().substring(0, 2000) }}"
+            },
+            {
+              "id": "assign-103",
+              "name": "videoTitle",
+              "type": "string",
+              "value": "={{ $('Combinar datos del video').item.json.videoTitle }}"
+            },
+            {
+              "id": "assign-104",
+              "name": "youtubeUrl",
+              "type": "string",
+              "value": "={{ $('Combinar datos del video').item.json.youtubeUrl }}"
+            },
+            {
+              "id": "assign-105",
+              "name": "authorName",
+              "type": "string",
+              "value": "={{ $('Combinar datos del video').item.json.authorName }}"
+            },
+            {
+              "id": "assign-106",
+              "name": "chatId",
+              "type": "string",
+              "value": "={{ $('Combinar datos del video').item.json.chatId }}"
+            }
+          ]
+        }
+      },
+      "typeVersion": 3.3
+    },
+    {
+      "id": "bbbbbbbb-5555-6666-7777-cccccccccccc",
+      "name": "Crear pagina en Notion",
+      "type": "n8n-nodes-base.notion",
+      "position": [2100, 280],
+      "parameters": {
+        "options": {},
+        "resource": "databasePage",
+        "databaseId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TU_DATABASE_ID_DE_NOTION"
+        },
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Titulo|title",
+              "title": "={{ $json.videoTitle }}"
+            },
+            {
+              "key": "URL|url",
+              "urlValue": "={{ $json.youtubeUrl }}"
+            },
+            {
+              "key": "Resumen|rich_text",
+              "textContent": "={{ $json.resumenCorto }}"
+            },
+            {
+              "key": "Canal|rich_text",
+              "textContent": "={{ $json.authorName }}"
+            },
+            {
+              "key": "Fecha|date",
+              "date": "={{ $now.format('yyyy-MM-dd') }}",
+              "includeTime": false
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "notionApi": {
+          "id": "NOTION_CREDENTIAL_ID",
+          "name": "Notion"
+        }
+      },
+      "typeVersion": 2.2
+    },
+    {
+      "id": "bbbbbbbb-7777-8888-9999-dddddddddddd",
+      "name": "Sticky Note Notion",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [1940, 60],
+      "parameters": {
+        "color": 5,
+        "width": 380,
+        "height": 180,
+        "content": "## 📓 Configuración de Notion\nCrea una base de datos con estas columnas:\n- `Titulo` (Title)\n- `URL` (URL)\n- `Resumen` (Text)\n- `Canal` (Text)\n- `Fecha` (Date)\n\nReemplaza `TU_DATABASE_ID_DE_NOTION` con el ID de tu base de datos."
+      },
+      "typeVersion": 1
+    },
+    {
+      "id": "cccccccc-6666-7777-8888-eeeeeeeeeeee",
+      "name": "Enviar Resumen por Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "position": [2340, 280],
+      "parameters": {
+        "text": "=✅ Video procesado con exito!\n\n🎬 {{ $('Preparar datos finales').item.json.videoTitle }}\n👤 Canal: {{ $('Preparar datos finales').item.json.authorName }}\n🔗 {{ $('Preparar datos finales').item.json.youtubeUrl }}\n\n{{ $('Preparar datos finales').item.json.resumen }}\n\n📝 Pagina creada en Notion.",
+        "chatId": "={{ $('Preparar datos finales').item.json.chatId }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot"
+        }
+      },
+      "typeVersion": 1.1
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Extraer URL de YouTube",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraer URL de YouTube": {
+      "main": [
+        [
+          {
+            "node": "Enlace de YouTube valido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enlace de YouTube valido?": {
+      "main": [
+        [
+          {
+            "node": "Obtener titulo del video",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar Error URL Invalida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener titulo del video": {
+      "main": [
+        [
+          {
+            "node": "Combinar datos del video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combinar datos del video": {
+      "main": [
+        [
+          {
+            "node": "Obtener Transcripcion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener Transcripcion": {
+      "main": [
+        [
+          {
+            "node": "Resumir con OpenAI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resumir con OpenAI": {
+      "main": [
+        [
+          {
+            "node": "Preparar datos finales",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar datos finales": {
+      "main": [
+        [
+          {
+            "node": "Crear pagina en Notion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear pagina en Notion": {
+      "main": [
+        [
+          {
+            "node": "Enviar Resumen por Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
